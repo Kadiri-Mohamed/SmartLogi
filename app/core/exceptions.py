@@ -35,4 +35,8 @@ class ForbiddenException(SDMSException):
 class BusinessRuleException(SDMSException):
 
     def __init__(self, message: str):
-        super().__init__(message, 422, "BUSINESS_RULE_VIOLATION")
+        super().__init__(
+            message,
+            422,
+            "BUSINESS_RULE_VIOLATION"
+        )
