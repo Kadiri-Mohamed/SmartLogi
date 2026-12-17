@@ -1,22 +1,24 @@
 
-from math import ceil
-
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
-from app.core.exceptions import (
-    NotFoundException,
-    ConflictException,
-    BusinessRuleException
-)
+from app.core.pagination import PageResponse, paginate
+from app.core.exceptions import BusinessRuleException
 
-from app.modules.zones.models import Zone
 from app.modules.zones.repository import ZoneRepository
 from app.modules.zones.service import ZoneService
+from app.modules.zones.mapper import ZoneMapper
+
 from app.modules.zones.schemas import (
     ZoneCreate,
     ZoneUpdate,
     ZoneResponse
+)
+
+from app.modules.zones.exceptions import (
+    ZoneNotFoundException,
+    ZoneAlreadyExistsException,
+    ZoneInUseException
 )
 
 
@@ -32,22 +34,27 @@ class ZoneServiceImpl(ZoneService):
 
     def create(self, data: ZoneCreate) -> ZoneResponse:
 
-        if self.repository.find_by_code_postal(data.code_postal):
-            raise ConflictException("Code postal déjà utilisé")
+        existing = self.repository.find_by_code_postal(
+            data.code_postal
+        )
 
-        zone = Zone(**data.model_dump())
+        if existing:
+            raise ZoneAlreadyExistsException()
+
+        zone = ZoneMapper.to_entity(data)
 
         try:
             self.repository.save(zone)
-            response = ZoneResponse.model_validate(zone)
+
+            response = ZoneMapper.to_response(zone)
+
             self.db.commit()
+
             return response
 
         except IntegrityError as exc:
             self.db.rollback()
-            raise ConflictException(
-                "Impossible de créer la zone : conflit de données"
-            ) from exc
+            raise ZoneAlreadyExistsException() from exc
 
         except Exception:
             self.db.rollback()
@@ -58,69 +65,87 @@ class ZoneServiceImpl(ZoneService):
         zone = self.repository.find_by_id(id)
 
         if zone is None:
-            raise NotFoundException("Zone introuvable")
+            raise ZoneNotFoundException()
 
-        return ZoneResponse.model_validate(zone)
+        return ZoneMapper.to_response(zone)
 
     def get_all(
         self,
         page: int = 1,
         size: int = 10,
-        q: str | None = None
-    ) -> dict:
+        q: str | None = None,
+        sort: str = "id"
+    ) -> PageResponse[ZoneResponse]:
 
-        zones, total = self.repository.find_all(page, size, q)
+        if page < 1 or not 1 <= size <= 100:
+            raise BusinessRuleException(
+                "Paramètres de pagination invalides"
+            )
 
-        return {
-            "items": [
-                ZoneResponse.model_validate(zone)
-                for zone in zones
-            ],
-            "total": total,
-            "page": page,
-            "size": size,
-            "pages": ceil(total / size)
-        }
+        field = sort.removeprefix("-")
+
+        if field not in ZoneRepository.SORT_FIELDS:
+            raise BusinessRuleException(
+                "Champ de tri invalide"
+            )
+
+        zones, total = self.repository.find_all(
+            page, size, q, sort
+        )
+
+        items = [
+            ZoneMapper.to_response(zone)
+            for zone in zones
+        ]
+
+        return paginate(
+            items=items,
+            total=total,
+            page=page,
+            size=size
+        )
 
     def update(
-        self, id: int, data: ZoneUpdate
+        self,
+        id: int,
+        data: ZoneUpdate
     ) -> ZoneResponse:
 
         zone = self.repository.find_by_id(id)
 
         if zone is None:
-            raise NotFoundException("Zone introuvable")
+            raise ZoneNotFoundException()
 
         updates = data.model_dump(exclude_unset=True)
 
         if any(value is None for value in updates.values()):
             raise BusinessRuleException(
-                "Les champs de la zone ne peuvent pas être null"
+                "Les champs ne peuvent pas être null"
             )
 
         if "code_postal" in updates:
+
             existing = self.repository.find_by_code_postal(
                 updates["code_postal"]
             )
 
             if existing and existing.id != id:
-                raise ConflictException("Code postal déjà utilisé")
+                raise ZoneAlreadyExistsException()
 
         try:
-            for key, value in updates.items():
-                setattr(zone, key, value)
+            ZoneMapper.update_entity(zone, data)
 
             self.repository.save(zone)
-            response = ZoneResponse.model_validate(zone)
+
+            response = ZoneMapper.to_response(zone)
+
             self.db.commit()
 
             return response
 
         except IntegrityError as exc:
             self.db.rollback()
-            raise ConflictException(
-                "Impossible de modifier la zone : conflit de données"
-            ) from exc
+            raise ZoneAlreadyExistsException() from exc
 
         except Exception:
             self.db.rollback()
@@ -131,22 +156,19 @@ class ZoneServiceImpl(ZoneService):
         zone = self.repository.find_by_id(id)
 
         if zone is None:
-            raise NotFoundException("Zone introuvable")
+            raise ZoneNotFoundException()
 
         if zone.livreurs or zone.colis:
-            raise ConflictException(
-                "Impossible de supprimer une zone liée à des livreurs ou colis"
-            )
+            raise ZoneInUseException()
 
         try:
             self.repository.delete(zone)
+
             self.db.commit()
 
         except IntegrityError as exc:
             self.db.rollback()
-            raise ConflictException(
-                "Cette zone est utilisée"
-            ) from exc
+            raise ZoneInUseException() from exc
 
         except Exception:
             self.db.rollback()

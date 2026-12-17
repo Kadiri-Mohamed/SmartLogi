@@ -1,6 +1,8 @@
 
 from abc import ABC, abstractmethod
 
+from app.core.pagination import PageResponse
+
 from app.modules.zones.schemas import (
     ZoneCreate,
     ZoneUpdate,
@@ -23,12 +25,17 @@ class ZoneService(ABC):
         self,
         page: int = 1,
         size: int = 10,
-        q: str | None = None
-    ) -> dict:
+        q: str | None = None,
+        sort: str = "id"
+    ) -> PageResponse[ZoneResponse]:
         pass
 
     @abstractmethod
-    def update(self, id: int, data: ZoneUpdate) -> ZoneResponse:
+    def update(
+        self,
+        id: int,
+        data: ZoneUpdate
+    ) -> ZoneResponse:
         pass
 
     @abstractmethod

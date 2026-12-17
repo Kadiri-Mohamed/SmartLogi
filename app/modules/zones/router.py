@@ -1,11 +1,14 @@
 
-from fastapi import APIRouter, Depends, Query, Response
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, Response
 
-from app.core.database import get_db
-from app.modules.zones.repository import ZoneRepository
+from app.core.pagination import (
+    PaginationParams,
+    PageResponse
+)
+
+from app.modules.zones.dependencies import get_zone_service
 from app.modules.zones.service import ZoneService
-from app.modules.zones.service_impl import ZoneServiceImpl
+
 from app.modules.zones.schemas import (
     ZoneCreate,
     ZoneUpdate,
@@ -19,13 +22,11 @@ router = APIRouter(
 )
 
 
-def get_zone_service(
-    db: Session = Depends(get_db)
-) -> ZoneService:
-    return ZoneServiceImpl(ZoneRepository(db), db)
-
-
-@router.post("", response_model=ZoneResponse, status_code=201)
+@router.post(
+    "",
+    response_model=ZoneResponse,
+    status_code=201
+)
 def create_zone(
     data: ZoneCreate,
     service: ZoneService = Depends(get_zone_service)
@@ -33,17 +34,27 @@ def create_zone(
     return service.create(data)
 
 
-@router.get("")
+@router.get(
+    "",
+    response_model=PageResponse[ZoneResponse]
+)
 def get_zones(
-    page: int = Query(1, ge=1),
-    size: int = Query(10, ge=1, le=100),
+    pagination: PaginationParams = Depends(),
     q: str | None = None,
     service: ZoneService = Depends(get_zone_service)
 ):
-    return service.get_all(page, size, q)
+    return service.get_all(
+        page=pagination.page,
+        size=pagination.size,
+        q=q,
+        sort=pagination.sort
+    )
 
 
-@router.get("/{id}", response_model=ZoneResponse)
+@router.get(
+    "/{id}",
+    response_model=ZoneResponse
+)
 def get_zone(
     id: int,
     service: ZoneService = Depends(get_zone_service)
@@ -51,7 +62,10 @@ def get_zone(
     return service.get_by_id(id)
 
 
-@router.patch("/{id}", response_model=ZoneResponse)
+@router.patch(
+    "/{id}",
+    response_model=ZoneResponse
+)
 def update_zone(
     id: int,
     data: ZoneUpdate,
@@ -66,4 +80,5 @@ def delete_zone(
     service: ZoneService = Depends(get_zone_service)
 ):
     service.delete(id)
+
     return Response(status_code=204)
