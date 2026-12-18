@@ -5,11 +5,34 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.encoders import jsonable_encoder
+from pydantic import BaseModel
 
 from app.core.exceptions import SDMSException
 
 
 logger = logging.getLogger(__name__)
+
+
+class ErrorResponse(BaseModel):
+    code: str
+    message: str
+    status: int
+    details: list[dict] | None = None
+
+
+def error_responses(*statuses: int) -> dict:
+    """Décrit dans OpenAPI les réponses des handlers ci-dessous."""
+    descriptions = {
+        403: "Opération interdite pour ce livreur",
+        404: "Ressource introuvable",
+        409: "Doublon ou conflit avec des données existantes",
+        422: "Données invalides ou règle métier non respectée",
+        500: "Erreur interne du serveur",
+    }
+    return {
+        status: {"model": ErrorResponse, "description": descriptions[status]}
+        for status in statuses
+    }
 
 
 def register_exception_handlers(app: FastAPI) -> None:

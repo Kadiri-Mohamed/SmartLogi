@@ -1,9 +1,11 @@
 
 from math import ceil
-from typing import Generic, TypeVar
+from typing import Collection, Generic, TypeVar
 
 from pydantic import BaseModel
 from fastapi import Query
+
+from app.core.exceptions import BusinessRuleException
 
 
 T = TypeVar("T")
@@ -29,6 +31,15 @@ class PaginationParams:
         self.page = page
         self.size = size
         self.sort = sort
+
+
+def validate_pagination(
+    page: int, size: int, sort: str, sort_fields: Collection[str]
+) -> None:
+    if page < 1 or not 1 <= size <= 100:
+        raise BusinessRuleException("Paramètres de pagination invalides")
+    if sort.removeprefix("-") not in sort_fields:
+        raise BusinessRuleException("Champ de tri invalide")
 
 
 def paginate(
